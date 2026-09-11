@@ -1,4 +1,6 @@
-﻿from locators.student.Home_page_locators import HomePageLocators
+import time
+
+from locators.student.Home_page_locators import HomePageLocators
 from pages.base_page import BasePage
 
 
@@ -807,3 +809,135 @@ class HomePage(BasePage):
             remove.first.click(timeout=5000)
         except Exception:
             remove.first.click(timeout=5000, force=True)
+
+    # ------------------------------------------------------------------
+    # Recommended-role filters, search edge cases, saved roles and About.
+    # ------------------------------------------------------------------
+    def click_with_college_degree(self):
+        """Counterpart of click_without_college_degree()."""
+        loc = self.page.locator(self.locators.WITH_COLLEGE_DEGREE)
+        loc.first.wait_for(state="visible", timeout=15000)
+        loc.first.scroll_into_view_if_needed()
+        try:
+            loc.first.click(timeout=5000)
+        except Exception:
+            loc.first.click(timeout=5000, force=True)
+        # The role lists re-query the backend after the filter flips.
+        self.page.wait_for_timeout(4000)
+
+    def get_recommended_role_counts(self):
+        """Return the (Profile, Passions) matched-role count labels, e.g. ('(10 roles)', '(8 roles)').
+
+        A missing header is returned as None rather than raising, so the caller
+        can decide whether that matters; validate_recommended_roles() already
+        treats "at least one of the two present" as the health check.
+        """
+        counts = []
+        for selector in (
+            self.locators.VALIDATE_RECOMMENDED_ROLES_PASSION_HEADER_MATCHED_COUNT,
+            self.locators.VALIDATE_RECOMMENDED_ROLES_QUESTIONNAIRES_HEADER_MATCHED_COUNT,
+        ):
+            loc = self.page.locator(selector)
+            try:
+                loc.first.wait_for(state="visible", timeout=10000)
+                counts.append(loc.first.inner_text().strip())
+            except Exception:
+                counts.append(None)
+        return tuple(counts)
+
+    def validate_why_this_recommendation(self):
+        """Every recommended role card explains why it was recommended."""
+        self._wait_visible(
+            self.locators.RECOMMENDED_ROLES_HEADER, timeout=20000, required=True,
+            name="Recommended Roles heading",
+        )
+        links = self.page.locator(self.locators.WHY_THIS_RECOMMENDATION)
+        links.first.wait_for(state="visible", timeout=15000)
+        assert links.count() > 0, "No 'Why this recommendation?' link on any recommended role"
+
+    def search_for_role(self, job_role: str):
+        """Type a query into the Search Roles box and wait for the results header."""
+        search_input = self.page.locator(self.locators.SEARCH_ROLES_INPUT)
+        search_input.first.wait_for(state="visible", timeout=15000)
+        search_input.first.fill(job_role)
+        # Results are fetched as you type; the "Results (N)" header is what
+        # settles once the response lands.
+        self.page.locator(self.locators.VALIDATE_RESULTS_HEADER).first.wait_for(
+            state="visible", timeout=20000
+        )
+        self.page.wait_for_timeout(2000)
+
+    def get_search_results_count_label(self):
+        loc = self.page.locator(self.locators.VALIDATE_RESULTS_HEADER)
+        loc.first.wait_for(state="visible", timeout=15000)
+        return loc.first.inner_text().strip()
+
+    def validate_search_results_returned(self):
+        """A matching query returns a non-zero count and renders role cards."""
+        label = self.get_search_results_count_label()
+        digits = "".join(ch for ch in label if ch.isdigit())
+        assert digits and int(digits) > 0, f"Expected matching roles, got results header {label!r}"
+        roles = self.page.locator(self.locators.ROLE_CARD)
+        roles.first.wait_for(state="visible", timeout=15000)
+        assert roles.count() > 0, f"Results header said {label} but no role cards rendered"
+
+    def validate_no_related_jobs(self):
+        """An unmatched query reports zero results and the empty-state message."""
+        label = self.get_search_results_count_label()
+        digits = "".join(ch for ch in label if ch.isdigit())
+        assert digits == "0", f"Expected zero results for an unmatched query, got {label!r}"
+        self._wait_visible(
+            self.locators.NO_RELATED_JOBS, timeout=15000, required=True,
+            name="'No Related Jobs' empty state",
+        )
+
+    def clear_search_input(self):
+        search_input = self.page.locator(self.locators.SEARCH_ROLES_INPUT)
+        search_input.first.wait_for(state="visible", timeout=15000)
+        search_input.first.fill("")
+        self.page.wait_for_timeout(2500)
+
+    def open_saved_roles_page(self):
+        self._click(self.locators.SAVED_MENU_HEADER, timeout=15000, required=True,
+                    name="Saved menu")
+        self.page.wait_for_timeout(3000)
+
+    def validate_saved_roles_page(self):
+        """The Saved page lists saved roles and offers the compare entry point."""
+        self._wait_visible(
+            self.locators.SAVED_ROLES_HEADER, timeout=20000, required=True,
+            name="Saved Roles heading",
+        )
+        self._wait_visible(
+            self.locators.COMPARE_ROLES_LINK, timeout=15000, required=True,
+            name="Compare roles option",
+        )
+
+    def validate_about_page_content(self):
+        """The About page describes the app and lists its key features."""
+        self._wait_visible(
+            self.locators.ABOUT_APP_TITLE, timeout=20000, required=True,
+            name="About page app title",
+        )
+        self._wait_visible(
+            self.locators.ABOUT_KEY_FEATURES, timeout=15000, required=True,
+            name="About page Key Features section",
+        )
+
+    def wait_for_role_counts_change(self, previous, timeout=25000):
+        """Poll the matched-role counts until they differ from `previous`.
+
+        Flipping the college-degree filter re-queries the backend, and the old
+        counts stay on screen until the response lands. Reading them straight
+        after the click returns the PREVIOUS filter's numbers - which made the
+        two filters look identical and is exactly what this waits out. Returns
+        the final counts either way; the caller does the asserting.
+        """
+        deadline = time.monotonic() + (timeout / 1000.0)
+        current = previous
+        while time.monotonic() < deadline:
+            current = self.get_recommended_role_counts()
+            if any(current) and current != previous:
+                return current
+            self.page.wait_for_timeout(500)
+        return current

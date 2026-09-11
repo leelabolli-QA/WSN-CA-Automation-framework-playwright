@@ -1,3 +1,5 @@
+import time
+
 from locators.student.login_locators import login_locators
 from pages.base_page import BasePage
 
@@ -7,8 +9,16 @@ class LoginPage(BasePage):
         super().__init__(page)
         self.locators = login_locators()
 
-    def click_no_thanks(self):
-        btn = self._first_visible(self.locators.NO_THANKS_BUTTON, timeout=15000)
+    def click_no_thanks(self, timeout=15000):
+        """Dismiss the web-push prompt if it is showing.
+
+        `timeout` is how long to wait for the prompt to APPEAR. The default is
+        unchanged for callers that expect it right after login. Callers that
+        only probe speculatively - e.g. on the pre-login landing page, where
+        the prompt never renders - should pass a short one: the full 15s wait
+        is otherwise burned on every single scenario.
+        """
+        btn = self._first_visible(self.locators.NO_THANKS_BUTTON, timeout=timeout)
         try:
             btn.scroll_into_view_if_needed(timeout=3000)
         except Exception:
@@ -168,3 +178,204 @@ class LoginPage(BasePage):
             return True
         except Exception:
             return False
+    # ------------------------------------------------------------------
+    # Negative / validation auth flows.
+    #
+    # The happy-path helpers above (enter_email / login_with_credentials)
+    # deliberately drive straight through the modal. The validation scenarios
+    # need to stop between steps and inspect state - whether a button is still
+    # disabled, what the password field's type attribute is, which email the
+    # form kept - so each stage is exposed separately here rather than being
+    # folded into one call. Every lookup goes through _first_visible() for the
+    # hidden-duplicate reason documented on that method.
+    # ------------------------------------------------------------------
+    def open_email_login_form(self):
+        """From the landing page: open the sign-in modal and choose Continue with Email."""
+        if not self.is_login_form_open():
+            self.click_login_button()
+        btn = self._first_visible(self.locators.CONTINUE_WITH_EMAIL_ANY, timeout=15000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self._first_visible(self.locators.EMAIL_INPUT_ANY, timeout=15000)
+
+    def open_email_signup_form(self):
+        """From the landing page: open the Create Now (sign-up) flow's email form."""
+        create = self._first_visible(self.locators.CREATE_NOW_BUTTON, timeout=15000)
+        try:
+            create.click(timeout=5000)
+        except Exception:
+            create.click(timeout=5000, force=True)
+        btn = self._first_visible(self.locators.CONTINUE_WITH_EMAIL_ANY, timeout=15000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self._first_visible(self.locators.EMAIL_INPUT_ANY, timeout=15000)
+
+    def type_email(self, email):
+        """Fill the email field WITHOUT submitting, so validation state can be read."""
+        field = self._first_visible(self.locators.EMAIL_INPUT_ANY, timeout=10000)
+        field.fill(email)
+        # The Next button's enabled/disabled state is re-computed on input;
+        # give the app a moment to apply it before it is asserted on.
+        self.page.wait_for_timeout(1000)
+
+    def current_email_value(self):
+        return self._first_visible(self.locators.EMAIL_INPUT_ANY, timeout=10000).input_value()
+
+    def is_next_enabled(self):
+        return not self._first_visible(self.locators.NEXT_BUTTON_ANY, timeout=10000).is_disabled()
+
+    def click_next_after_email(self):
+        btn = self._first_visible(self.locators.NEXT_BUTTON_ANY, timeout=10000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self.page.wait_for_timeout(3000)
+
+    def type_password(self, password):
+        field = self._first_visible(self.locators.PASSWORD_INPUT, timeout=15000)
+        field.fill(password)
+        self.page.wait_for_timeout(800)
+
+    def is_login_enabled(self):
+        return not self._first_visible(self.locators.LOGIN, timeout=10000).is_disabled()
+
+    def submit_password_login(self):
+        btn = self._first_visible(self.locators.LOGIN, timeout=10000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self.page.wait_for_timeout(4000)
+
+    def password_error_text(self):
+        """Return the inline wrong-password message, or None if it never rendered."""
+        try:
+            # Same duplicate-DOM hazard as is_otp_step - resolve the visible copy.
+            err = self._first_visible(self.locators.PASSWORD_ERROR, timeout=15000)
+            return err.inner_text().strip() if err.is_visible() else None
+        except Exception:
+            return None
+
+    def password_field_type(self):
+        return self._first_visible(
+            self.locators.PASSWORD_INPUT, timeout=10000
+        ).get_attribute("type")
+
+    def toggle_password_visibility(self):
+        btn = self.page.locator(self.locators.SHOW_PASSWORD_TOGGLE).first
+        btn.wait_for(state="visible", timeout=10000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self.page.wait_for_timeout(800)
+
+    def click_edit_email(self):
+        btn = self._first_visible(self.locators.EDIT_EMAIL_BUTTON, timeout=10000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self.page.wait_for_timeout(2500)
+
+    def click_forgot_password(self):
+        btn = self._first_visible(self.locators.FORGOT_PASSWORD_BUTTON, timeout=10000)
+        try:
+            btn.click(timeout=5000)
+        except Exception:
+            btn.click(timeout=5000, force=True)
+        self.page.wait_for_timeout(3500)
+
+    def is_password_step(self):
+        try:
+            self._first_visible(self.locators.PASSWORD_INPUT, timeout=10000)
+            return True
+        except Exception:
+            return False
+
+    def is_otp_step(self):
+        """Whether the OTP verification step is showing.
+
+        Resolved via _first_visible, NOT .first: the app sometimes renders a
+        second, HIDDEN copy of the OTP field (the duplicate-DOM problem that
+        _first_visible documents). When it does, .first is the hidden one and
+        waiting for it to become visible times out even though the step is
+        plainly on screen - which is how this failed on prod while passing
+        on dev. The DOM varies run to run, so .first is never safe here.
+        """
+        try:
+            return self._first_visible(
+                self.locators.OTP_INPUT, timeout=20000
+            ).is_visible()
+        except Exception:
+            return False
+
+    def open_language_dropdown(self):
+        dd = self._first_visible(self.locators.LANGUAGE_DROPDOWN, timeout=15000)
+        try:
+            dd.click(timeout=5000)
+        except Exception:
+            dd.click(timeout=5000, force=True)
+        self.page.wait_for_timeout(2000)
+
+    def language_options(self):
+        """Return the de-duplicated list of languages offered on the guest page.
+
+        The dropdown renders each language twice (one entry per rendered copy of
+        the landing page), so the raw option list is collapsed to unique labels.
+        """
+        loc = self.page.locator(self.locators.LANGUAGE_OPTION)
+        loc.first.wait_for(state="visible", timeout=10000)
+        seen = []
+        for i in range(loc.count()):
+            try:
+                text = loc.nth(i).inner_text().strip()
+            except Exception:
+                continue
+            if text and text not in seen:
+                seen.append(text)
+        return seen
+
+    def is_forgot_password_page(self):
+        """Confirm the reset page rendered its submit button.
+
+        Resolved through _first_visible rather than BasePage.wait_for_element:
+        the button is rendered twice, and a non-.first locator trips
+        Playwright's strict mode instead of just waiting.
+        """
+        try:
+            self._first_visible(self.locators.RESET_PASSWORD_BUTTON, timeout=15000)
+            return True
+        except Exception:
+            return False
+
+    def wait_for_logged_out(self, timeout=30000):
+        """Block until the app has actually torn the session down.
+
+        logout() only clicks the menu item - the session is cleared
+        asynchronously and the app then redirects to /login. Navigating before
+        that completes lands back on the authenticated page with the session
+        still live, so anything asserting on signed-out behaviour has to wait
+        for this first.
+
+        is_logged_out() is deliberately NOT reused here: it waits for the
+        landing page's Login *button*, which does not exist on the /login route
+        that logout redirects to, so it would time out on a perfectly good
+        logout. The real signal is the profile avatar disappearing.
+        """
+        deadline = time.monotonic() + (timeout / 1000.0)
+        while time.monotonic() < deadline:
+            try:
+                profile = self.page.locator(self.locators.MY_PROFILE)
+                signed_out = profile.count() == 0 or not profile.first.is_visible()
+            except Exception:
+                signed_out = True
+            if signed_out and any(p in self.page.url for p in ('/login', '/guest')):
+                return True
+            self.page.wait_for_timeout(500)
+        return False

@@ -154,16 +154,31 @@ def before_scenario(context, scenario):
     # Navigate to the base URL to reset page state before each scenario.
     context.login_page.goto(Config.BASE_URL)
     try:
-        context.login_page.click_no_thanks()
+        # Speculative: the push prompt does NOT render on the pre-login landing
+        # page, so this is normally a no-op. Probe briefly instead of waiting the
+        # default 15s here - at ~40 scenarios that wait alone cost ~10 minutes a run.
+        context.login_page.click_no_thanks(timeout=3000)
     except Exception:
         pass
-    # The New User journey must start from the login page while logged out
-    # (it registers a fresh account). For every other scenario, ensure the
-    # shared session is still authenticated.
-    if getattr(scenario.feature, "name", "") == "NewUser":
+    # Two kinds of scenario must start from a SIGNED-OUT browser:
+    #   * the New User journey, which registers a fresh account; and
+    #   * anything tagged @loggedout - the negative-auth and route-protection
+    #     scenarios, which assert on the sign-in modal itself or on what a
+    #     guest is allowed to reach, and so would be meaningless if this hook
+    #     had already logged them in.
+    # Every other scenario keeps the shared authenticated session.
+    tags = set(getattr(scenario, "tags", []) or [])
+    if "loggedout" in tags or getattr(scenario.feature, "name", "") == "NewUser":
         try:
             if context.login_page.is_logged_in():
                 context.login_page.logout()
+                # logout() only CLICKS the menu item - the session is cleared
+                # asynchronously. Navigating before that completes leaves the app
+                # still authenticated, so the landing page never renders its Login
+                # button and every signed-out scenario fails on a missing control.
+                # This lost the race only under load (after a couple of dozen
+                # scenarios), which is why it passed when run on its own.
+                context.login_page.wait_for_logged_out(timeout=30000)
                 # logout() lands on a /logout route that auto-opens the sign-in
                 # modal (Continue with Google/WhatsApp/Email), not the landing
                 # page's "Create Now" button. Re-navigate to the landing page so

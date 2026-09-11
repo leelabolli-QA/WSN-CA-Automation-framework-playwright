@@ -136,10 +136,26 @@ class HomePageLocators:
     ABOUT_MENU_ITEM = ("//div[contains(@class,'ant-dropdown') and "
                        "not(contains(@class,'ant-dropdown-hidden'))]//h1[text()='About']")
 
+    # ------------------------------------------------------------------
+    # Recommended-roles filters, search edge cases, saved roles and About.
+    # The file already had WITHOUT_COLLEGE_DEGREE, so WITH_COLLEGE_DEGREE is
+    # its counterpart and lets the two filters be compared against each other.
+    # ------------------------------------------------------------------
+    WITH_COLLEGE_DEGREE = "//span[normalize-space(text())='With College Degree']"
+    RECOMMENDED_ROLES_HEADER = "//h4[normalize-space(text())='Recommended Roles']"
+    # One "Why this recommendation?" link per recommended role card.
+    WHY_THIS_RECOMMENDATION = "//h4[normalize-space(text())='Why this recommendation?']"
 
+    # Search: the empty-state message rendered when a query matches nothing.
+    NO_RELATED_JOBS = "//*[normalize-space(text())='No Related Jobs']"
 
+    # Saved / favourites page.
+    SAVED_ROLES_HEADER = "//*[contains(text(),'Saved Roles')]"
+    COMPARE_ROLES_LINK = "//div[normalize-space(text())='Compare roles']"
 
+    # About page (reached from the avatar dropdown -> About).
+    ABOUT_APP_TITLE = "//h3[normalize-space(text())='My Career Advisor']"
+    ABOUT_KEY_FEATURES = "//h4[normalize-space(text())='Key Features:']"
 
-
-
-
+    # A single role card, used on both the recommendations and search-results lists.
+    ROLE_CARD = "//div[contains(@class,'role-container')]"

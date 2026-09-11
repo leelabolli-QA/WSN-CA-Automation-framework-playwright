@@ -36,21 +36,27 @@ LOGO_CANDIDATES = [
 
 MODULE_ORDER = [
     "login",
+    "session",
     "homepage",
+    "roledetail",
     "newuser",
 ]
 
 MODULE_LABELS = {
-    "login":    "Login",
-    "homepage": "Homepage",
-    "newuser":  "New User Journey",
+    "login":      "Login",
+    "session":    "Session & Route Protection",
+    "homepage":   "Homepage",
+    "roledetail": "Role Detail",
+    "newuser":    "New User Journey",
 }
 
 # Maps behave feature names (from the JSON report) to module keys.
 FEATURE_NAME_TO_MODULE = {
-    "Login validation":    "login",
-    "Homepage validation": "homepage",
-    "NewUser":             "newuser",
+    "Login validation":             "login",
+    "Session and route protection": "session",
+    "Homepage validation":          "homepage",
+    "Role detail":                  "roledetail",
+    "NewUser":                      "newuser",
 }
 
 # Test account used, mirroring utils/config.py.  Password intentionally NOT
@@ -284,8 +290,35 @@ def load_modules(json_file: str) -> dict:
                 match = failures_by_key.get((feature_name, scenario_name))
                 if match:
                     error_text = match.get("error") or error_text
-                    failed_step = failed_step or "(soft-fail — see failure reason)"
                     screenshot = match.get("screenshot")
+                    # Re-attribute the soft-failed step(s). behave counted them as
+                    # PASSED (the exception was swallowed), so without this the
+                    # dashboard reports "all steps passed" directly beside a failed
+                    # scenario - which is what makes the report contradict itself.
+                    # Each failures.json line reads "<step label>: <reason>", and the
+                    # label is a substring of the Gherkin step text.
+                    labels = [ln.split(":", 1)[0].strip()
+                              for ln in (match.get("error") or "").splitlines()
+                              if ln.strip()]
+                    hits = []
+                    for label in labels:
+                        for step in steps:
+                            name = "{} {}".format(
+                                step.get("keyword", "").strip(),
+                                step.get("name", "").strip(),
+                            ).strip()
+                            if label.lower() in name.lower() and name not in hits:
+                                hits.append(name)
+                                break
+                    # Fall back to one step so the counts still register a failure
+                    # even when the label cannot be matched to a step name.
+                    moved = min(len(hits) or (1 if labels else 0), step_passed)
+                    step_passed -= moved
+                    step_failed += moved
+                    failed_step = (
+                        hits[0] if hits
+                        else (failed_step or "(soft-fail — see failure reason)")
+                    )
 
             scenarios.append({
                 "name": scenario_name,

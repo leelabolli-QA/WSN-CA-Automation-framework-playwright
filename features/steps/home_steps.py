@@ -214,3 +214,81 @@ def step_click_about_icon(context):
 @then("user logout")
 def step_user_logout(context):
     context.login_page.logout()
+
+
+# ----------------------------------------------------------------------
+# Recommended-role filters, search edge cases, saved roles and About.
+# ----------------------------------------------------------------------
+@then("user clicks on with college degree and validate the recommended roles")
+def step_click_with_college_degree_and_validate_roles(context):
+    _home_page(context).click_with_college_degree()
+    _home_page(context).validate_recommended_roles()
+
+
+@then("user compares the recommended roles with and without a college degree")
+def step_compare_college_degree_filters(context):
+    """The two degree filters must return genuinely different role sets.
+
+    Asserting only that each filter renders *a* count would pass even if the
+    toggle did nothing at all, so the counts are captured under both filters
+    and compared. The Without filter is re-applied at the end because the
+    selection is persisted server-side for the account and would otherwise
+    leak into later scenarios and re-runs.
+    """
+    page = _home_page(context)
+
+    previous = page.get_recommended_role_counts()
+    page.click_without_college_degree()
+    # click_without_college_degree() returns immediately (no settle wait of
+    # its own), so give the re-query the same chance to land.
+    without_counts = page.wait_for_role_counts_change(previous)
+    assert any(without_counts), "No matched-role counts rendered for 'Without College Degree'"
+
+    page.click_with_college_degree()
+    # Read through the settle helper: the previous filter's numbers stay on
+    # screen until the re-query lands, and comparing against those made the
+    # two filters look identical.
+    with_counts = page.wait_for_role_counts_change(without_counts)
+    assert any(with_counts), "No matched-role counts rendered for 'With College Degree'"
+
+    assert without_counts != with_counts, (
+        "The college-degree filter did not change the recommended roles: "
+        f"both returned {without_counts}"
+    )
+
+    page.click_without_college_degree()
+
+
+@then("user validates the why this recommendation option on recommended roles")
+def step_validate_why_this_recommendation(context):
+    _home_page(context).validate_why_this_recommendation()
+
+
+@then('user searches for the job role "{job_role}"')
+def step_search_for_job_role(context, job_role):
+    _home_page(context).search_for_role(job_role)
+
+
+@then("user validates the search results are returned")
+def step_validate_search_results_returned(context):
+    _home_page(context).validate_search_results_returned()
+
+
+@then("user validates no related jobs are found")
+def step_validate_no_related_jobs(context):
+    _home_page(context).validate_no_related_jobs()
+
+
+@then("user clears the search input")
+def step_clear_search_input(context):
+    _home_page(context).clear_search_input()
+
+
+@then("user validates the saved roles page")
+def step_validate_saved_roles_page(context):
+    _home_page(context).validate_saved_roles_page()
+
+
+@then("user validates the about page details")
+def step_validate_about_page_details(context):
+    _home_page(context).validate_about_page_content()

@@ -100,3 +100,55 @@ Feature: Homepage validation
     Then user revert back the changes to its orginal details
     # Then user clicks on about icon
     Then user logout
+
+  # ------------------------------------------------------------------
+  # Added coverage: the second college-degree filter, recommendation
+  # explanations, search edge cases, the saved-roles page and About.
+  #
+  # These are deliberately NOT tagged @sequential - each one re-reaches what
+  # it needs through "Given user is on homepage", and none of them builds
+  # state for the next, so they are safe to run individually or in any order.
+  # ------------------------------------------------------------------
+  @roles @college-degree
+  Scenario: Validate recommended roles with college degree
+    Given user is on homepage
+    Then user clicks on with college degree and validate the recommended roles
+  @roles @college-degree
+  Scenario: College degree filter changes the recommended roles
+    Given user is on homepage
+    Then user compares the recommended roles with and without a college degree
+  @roles
+  Scenario: Recommended roles explain why they were recommended
+    Given user is on homepage
+    Then user validates the why this recommendation option on recommended roles
+  @search
+  Scenario: Search returns matching job roles
+    Given user is on homepage
+    Then user clicks on search roles
+    Then user searches for the job role "Developer"
+    Then user validates the search results are returned
+  @search @negative
+  Scenario: Search shows no related jobs for an unmatched query
+    Given user is on homepage
+    Then user clicks on search roles
+    Then user searches for the job role "zzzqqqxyz123notarole"
+    Then user validates no related jobs are found
+  @search
+  Scenario: Search results can be cleared and searched again
+    Given user is on homepage
+    Then user clicks on search roles
+    Then user searches for the job role "Developer"
+    Then user validates the search results are returned
+    Then user clears the search input
+    Then user searches for the job role "Engineer"
+    Then user validates the search results are returned
+  @saved
+  Scenario: Saved roles page lists saved roles with compare option
+    Given user is on homepage
+    Then user clicks on save menu header and validates the saved job
+    Then user validates the saved roles page
+  @about
+  Scenario: About page describes the app and its key features
+    Given user is on homepage
+    Then user clicks on about icon
+    Then user validates the about page details
